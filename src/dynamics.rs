@@ -90,18 +90,69 @@ impl<V: NumericValue> ConstraintDynamics<V> {
         idx
     }
 
+    /// Removes the constraint. Later constraints move down one index, and their
+    /// weights, velocities and momenta move with them.
     pub fn remove_constraint(&mut self, idx: usize) -> Result<()> {
-        if idx >= self.system.constraints.len() {
-            anyhow::bail!("index {idx} out of range");
-        }
-        self.velocities.remove(&idx);
-        self.momenta.remove(&idx);
+        self.check(idx)?;
+        self.system.constraints.remove(idx);
+        let down = |i: usize| match i.cmp(&idx) {
+            std::cmp::Ordering::Less => Some(i),
+            std::cmp::Ordering::Equal => None,
+            std::cmp::Ordering::Greater => Some(i - 1),
+        };
+        self.system.weights = std::mem::take(&mut self.system.weights)
+            .into_iter()
+            .filter_map(|(i, w)| Some((down(i)?, w)))
+            .collect();
+        self.system.propagation_queue = std::mem::take(&mut self.system.propagation_queue)
+            .into_iter()
+            .filter_map(down)
+            .collect();
+        self.velocities = std::mem::take(&mut self.velocities)
+            .into_iter()
+            .filter_map(|(i, mut v)| {
+                v.constraint_idx = down(i)?;
+                Some((v.constraint_idx, v))
+            })
+            .collect();
+        self.momenta = std::mem::take(&mut self.momenta)
+            .into_iter()
+            .filter_map(|(i, mut m)| {
+                m.constraint_idx = down(i)?;
+                Some((m.constraint_idx, m))
+            })
+            .collect();
         Ok(())
     }
 
+    fn check(&self, idx: usize) -> Result<()> {
+        if idx >= self.system.constraints.len() {
+            anyhow::bail!("index {idx} out of range");
+        }
+        Ok(())
+    }
+
+    fn scale(&mut self, idx: usize, factor: f64) -> Result<()> {
+        self.check(idx)?;
+        let weight = self.system.weight(idx) * factor;
+        if !(factor >= 0.0 && weight.is_finite()) {
+            anyhow::bail!("factor {factor} is not usable");
+        }
+        self.system.weights.insert(idx, weight);
+        Ok(())
+    }
+
+    /// Adds each velocity to its constraint's weight (never below 0), then
+    /// records the energy.
     pub fn step(&mut self) -> f64 {
         for m in self.momenta.values_mut() {
             m.tick();
+        }
+        for (&i, v) in &self.velocities {
+            let weight = self.system.weight(i) + v.rate;
+            if i < self.system.constraints.len() && weight.is_finite() {
+                self.system.weights.insert(i, weight.max(0.0));
+            }
         }
         let energy = self.system.total_violation();
         self.energy_history.push(energy);
@@ -110,35 +161,21 @@ impl<V: NumericValue> ConstraintDynamics<V> {
     }
 
     pub fn relax(&mut self, idx: usize, factor: f64) -> Result<()> {
-        if idx >= self.system.constraints.len() {
-            anyhow::bail!("index {idx} out of range");
-        }
-        let current = self.system.weights.get(&idx).copied().unwrap_or(1.0);
-        self.system.weights.insert(idx, current * factor);
-        Ok(())
+        self.scale(idx, factor)
     }
 
     pub fn tighten(&mut self, idx: usize, factor: f64) -> Result<()> {
-        if idx >= self.system.constraints.len() {
-            anyhow::bail!("index {idx} out of range");
-        }
-        let current = self.system.weights.get(&idx).copied().unwrap_or(1.0);
-        self.system.weights.insert(idx, current * factor);
-        Ok(())
+        self.scale(idx, factor)
     }
 
+    /// True if energy never rose over the last `window` steps and ended lower.
     pub fn is_converging(&self, window: usize) -> bool {
-        if self.energy_history.len() < window {
+        let n = self.energy_history.len();
+        if window < 2 || n < window {
             return false;
         }
-        let recent: Vec<f64> = self
-            .energy_history
-            .iter()
-            .rev()
-            .take(window)
-            .copied()
-            .collect();
-        recent[0] < *recent.last().unwrap()
+        let recent = &self.energy_history[n - window..];
+        recent.windows(2).all(|w| w[1] <= w[0]) && recent[window - 1] < recent[0]
     }
 
     pub fn energy_velocity(&self, window: usize) -> f64 {

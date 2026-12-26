@@ -71,7 +71,7 @@ impl EmergenceDetector {
             }
         }
 
-        let mut sorted_adj: HashMap<String, Vec<String>> = HashMap::new();
+        let mut sorted_adj = std::collections::BTreeMap::new();
         for (k, mut v) in adjacency {
             v.sort();
             v.dedup();
@@ -110,7 +110,7 @@ impl EmergenceDetector {
                 EmergentPattern::new(
                     PatternType::Clustering,
                     vars.clone(),
-                    1.0 / (1.0 + vars.len() as f64).ln(),
+                    1.0,
                     format!("cluster of {} variables", vars.len()),
                 )
             })
@@ -118,7 +118,11 @@ impl EmergenceDetector {
     }
 
     pub fn detect_phase_transition(energies: &[(f64, f64)]) -> Option<EmergentPattern> {
-        if energies.len() < 3 {
+        if energies.len() < 3
+            || energies
+                .iter()
+                .any(|(x, e)| !(x.is_finite() && e.is_finite()))
+        {
             return None;
         }
 
@@ -155,7 +159,8 @@ impl EmergenceDetector {
             return Vec::new();
         }
 
-        (2..=(n / 2))
+        // Periods above 1000 are not looked for.
+        (2..=(n / 2).min(1000))
             .filter_map(|period| {
                 let total = n - period;
                 let matches = (period..n)
@@ -182,8 +187,8 @@ impl EmergenceDetector {
         name_a: String,
         name_b: String,
     ) -> Option<EmergentPattern> {
-        let n = values_a.len().min(values_b.len());
-        if n < 3 {
+        let n = values_a.len();
+        if n < 3 || values_b.len() != n {
             return None;
         }
 
@@ -196,7 +201,7 @@ impl EmergenceDetector {
             (cov + da * db, va + da * da, vb + db * db)
         });
 
-        if va < 1e-10 || vb < 1e-10 {
+        if va <= 0.0 || vb <= 0.0 {
             return None;
         }
 

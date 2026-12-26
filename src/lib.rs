@@ -15,7 +15,11 @@ pub mod energy;
 pub mod propagation;
 pub mod symmetry;
 
-pub use collision::{Collision, ConflictResolution};
+pub use collision::{Collision, CollisionDetector, ConflictResolution};
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct ReadmeDoctests;
 pub use constraint::{
     Constraint, ConstraintSystem, Domain, NumericValue, Satisfaction, SatisfactionLevel,
 };
@@ -26,4 +30,5 @@ pub use propagation::{ArcConsistency3, ForwardChecker, PropagationEngine};
 pub use symmetry::{SymmetryDetector, SymmetryGroup};
 
 #[cfg(test)]
+#[allow(clippy::module_inception)]
 mod tests;

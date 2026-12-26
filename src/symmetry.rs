@@ -1,8 +1,9 @@
 //! Symmetry detection and exploitation.
 
-use crate::constraint::{Constraint, ConstraintSystem, NumericValue};
+use crate::constraint::{Constraint, ConstraintSystem, Domain, NumericValue};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::time::Duration;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SymmetryGroup {
@@ -26,8 +27,9 @@ impl SymmetryGroup {
 pub struct SymmetryDetector;
 
 impl SymmetryDetector {
-    pub fn detect<V>(system: &ConstraintSystem<V>) -> Vec<SymmetryGroup> {
-        let all_vars: Vec<String> = system.variables.keys().cloned().collect();
+    pub fn detect<V: NumericValue>(system: &ConstraintSystem<V>) -> Vec<SymmetryGroup> {
+        let mut all_vars: Vec<String> = system.variables.keys().cloned().collect();
+        all_vars.sort();
         let mut groups: Vec<SymmetryGroup> = Vec::new();
         let mut assigned: HashSet<String> = HashSet::new();
 
@@ -61,118 +63,81 @@ impl SymmetryDetector {
         groups
     }
 
-    fn are_symmetric<V>(system: &ConstraintSystem<V>, a: &str, b: &str) -> bool {
-        let role_a = Self::variable_role(system, a);
-        let role_b = Self::variable_role(system, b);
-        if role_a != role_b {
-            return false;
-        }
-
-        // For structural symmetry, we need that for each constraint containing a,
-        // there is a structurally identical constraint containing b (with a↔b swap).
-        // Simplified check: count constraints for each variable
-        let count_a = system
-            .constraints
-            .iter()
-            .filter(|c| c.variables().contains(&a))
-            .count();
-        let count_b = system
-            .constraints
-            .iter()
-            .filter(|c| c.variables().contains(&b))
-            .count();
-        if count_a != count_b {
-            return false;
-        }
-
-        true
+    /// True if exchanging the two names leaves domains, assignments and the
+    /// weighted constraints exactly as they were.
+    fn are_symmetric<V: NumericValue>(system: &ConstraintSystem<V>, a: &str, b: &str) -> bool {
+        let domain = |name: &str| match system.variables.get(name) {
+            Some(Domain::Discrete(d)) => {
+                let mut bits: Vec<u64> = d.iter().map(|v| v.to_f64().to_bits()).collect();
+                bits.sort_unstable();
+                format!("{bits:?}")
+            }
+            other => format!("{other:?}"),
+        };
+        domain(a) == domain(b)
+            && system.assignments.get(a) == system.assignments.get(b)
+            && Self::shape(system, |v| v)
+                == Self::shape(system, |v| {
+                    if v == a {
+                        b
+                    } else if v == b {
+                        a
+                    } else {
+                        v
+                    }
+                })
     }
 
-    fn variable_role<V>(system: &ConstraintSystem<V>, var: &str) -> Vec<String> {
-        let mut role = Vec::new();
-        for c in &system.constraints {
-            if c.variables().contains(&var) {
-                role.push(Self::constraint_role(c, var));
-            }
-        }
-        role.sort();
-        role
-    }
-
-    fn constraint_role<V>(c: &Constraint<V>, var: &str) -> String {
-        match c {
-            Constraint::Equality { a, b, .. } => {
-                if a.as_str() == var {
-                    "eq_l".into()
-                } else if b.as_str() == var {
-                    "eq_r".into()
-                } else {
-                    "none".into()
+    /// The constraints after renaming, in an order that ignores what does not matter.
+    fn shape<'a, V: NumericValue>(
+        system: &'a ConstraintSystem<V>,
+        rename: impl Fn(&'a str) -> &'a str,
+    ) -> Vec<String> {
+        let mut out: Vec<String> = system
+            .constraints
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let mut vars: Vec<&str> = c.variables().into_iter().map(&rename).collect();
+                let kind = match c {
+                    Constraint::Equality { .. } => "eq".to_string(),
+                    Constraint::Inequality { .. } => "ne".to_string(),
+                    Constraint::Resource { total, .. } => format!("res {total}"),
+                    Constraint::Temporal { gap, .. } => format!("time {gap:?}"),
+                    Constraint::Dependency { .. } => "dep".to_string(),
+                    Constraint::MutualExclusion { .. } => "mutex".to_string(),
+                };
+                // Order matters only for these two.
+                if !matches!(
+                    c,
+                    Constraint::Temporal { .. } | Constraint::Dependency { .. }
+                ) {
+                    vars.sort_unstable();
                 }
-            }
-            Constraint::Inequality { a, b } => {
-                if a.as_str() == var || b.as_str() == var {
-                    "ineq".into()
-                } else {
-                    "none".into()
-                }
-            }
-            Constraint::Resource { usage_vars, .. } => {
-                if usage_vars.iter().any(|v| v.as_str() == var) {
-                    "res".into()
-                } else {
-                    "none".into()
-                }
-            }
-            Constraint::Temporal { before, after, .. } => {
-                if before.as_str() == var {
-                    "t_before".into()
-                } else if after.as_str() == var {
-                    "t_after".into()
-                } else {
-                    "none".into()
-                }
-            }
-            Constraint::Dependency { requires, enables } => {
-                if requires.as_str() == var {
-                    "dep_req".into()
-                } else if enables.as_str() == var {
-                    "dep_en".into()
-                } else {
-                    "none".into()
-                }
-            }
-            Constraint::MutualExclusion { variables } => {
-                if variables.iter().any(|v| v.as_str() == var) {
-                    "mutex".into()
-                } else {
-                    "none".into()
-                }
-            }
-        }
+                format!("{kind} {} {vars:?}", system.weight(i))
+            })
+            .collect();
+        out.sort();
+        out
     }
 
     pub fn total_reduction(groups: &[SymmetryGroup]) -> usize {
         groups
             .iter()
             .map(|g| g.reduction_factor)
-            .product::<usize>()
-            .max(1)
+            .fold(1usize, usize::saturating_mul)
     }
 
+    /// Orders each group (`v[0] <= v[1] <= ...`) with zero-gap Temporal
+    /// constraints. Interchangeable values can always be sorted, so a
+    /// satisfiable system stays satisfiable.
     pub fn break_symmetries<V: NumericValue>(
         system: &mut ConstraintSystem<V>,
         groups: &[SymmetryGroup],
     ) {
         for group in groups {
-            if group.variables.len() < 2 {
-                continue;
-            }
-            for i in 0..group.variables.len() - 1 {
-                system.add_constraint(Constraint::equality(
-                    &group.variables[i],
-                    &group.variables[i + 1],
-                ));
+            for pair in group.variables.windows(2) {
+                system.add_constraint(Constraint::temporal(&pair[0], &pair[1], Duration::ZERO));
             }
         }
     }

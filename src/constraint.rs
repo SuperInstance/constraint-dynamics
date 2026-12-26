@@ -245,6 +245,14 @@ impl<V> Constraint<V> {
     where
         V: NumericValue,
     {
+        // NaN or infinity never satisfies anything.
+        if self
+            .variables()
+            .iter()
+            .any(|v| assignments.get(*v).is_some_and(|x| !x.to_f64().is_finite()))
+        {
+            return Satisfaction::violated("value is not finite");
+        }
         match self {
             Constraint::Equality { a, b, .. } => {
                 let va = assignments.get(a.as_str());
@@ -275,7 +283,9 @@ impl<V> Constraint<V> {
                     return Satisfaction::partial(0.5, 0.0, "no usage assigned");
                 }
                 let usage: f64 = assigned.iter().map(|v| (*v).to_f64()).sum();
-                if usage <= *total {
+                if usage <= *total && assigned.len() < usage_vars.len() {
+                    Satisfaction::partial(0.5, 0.0, "unassigned")
+                } else if usage <= *total {
                     Satisfaction::satisfied()
                 } else {
                     Satisfaction::violated(format!("resource over by {:.2}", usage - total))
@@ -323,6 +333,9 @@ impl<V> Constraint<V> {
                             return Satisfaction::violated("mutual exclusion violated");
                         }
                     }
+                }
+                if values.len() < variables.len() {
+                    return Satisfaction::partial(0.5, 0.0, "unassigned");
                 }
                 Satisfaction::satisfied()
             }
@@ -382,37 +395,39 @@ impl<V: NumericValue> ConstraintSystem<V> {
         }
     }
 
-    pub fn total_violation(&self) -> f64 {
+    /// Weight of constraint `idx`: the one set, or the default for its kind.
+    pub fn weight(&self, idx: usize) -> f64 {
+        self.weights
+            .get(&idx)
+            .copied()
+            .unwrap_or_else(|| self.constraints.get(idx).map_or(1.0, Constraint::weight))
+    }
+
+    /// Weighted violation of a candidate assignment.
+    pub fn violation_of(&self, assignments: &HashMap<String, V>) -> f64 {
         self.constraints
             .iter()
             .enumerate()
-            .map(|(i, c)| {
-                c.evaluate(&self.assignments).violation
-                    * self.weights.get(&i).copied().unwrap_or(c.weight())
-            })
+            .map(|(i, c)| c.evaluate(assignments).violation * self.weight(i))
             .sum()
     }
 
+    pub fn total_violation(&self) -> f64 {
+        self.violation_of(&self.assignments)
+    }
+
+    /// Weighted mean score; 1.0 when no constraint carries weight.
     pub fn overall_satisfaction(&self) -> f64 {
-        if self.constraints.is_empty() {
+        let (mut total, mut sum) = (0.0, 0.0);
+        for (i, c) in self.constraints.iter().enumerate() {
+            let w = self.weight(i);
+            total += c.evaluate(&self.assignments).level.score() * w;
+            sum += w;
+        }
+        if sum == 0.0 {
             return 1.0;
         }
-        let total: f64 = self
-            .constraints
-            .iter()
-            .enumerate()
-            .map(|(i, c)| {
-                c.evaluate(&self.assignments).level.score()
-                    * self.weights.get(&i).copied().unwrap_or(c.weight())
-            })
-            .sum();
-        let w_sum: f64 = self
-            .constraints
-            .iter()
-            .enumerate()
-            .map(|(i, c)| self.weights.get(&i).copied().unwrap_or(c.weight()))
-            .sum();
-        total / w_sum
+        total / sum
     }
 
     pub fn violated_constraints(&self) -> Vec<usize> {
