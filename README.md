@@ -15,7 +15,7 @@ Think of constraints like particles in physics:
 
 ## Architecture
 
-```
+```text
 constraint-dynamics/
 ├── constraint/     Core types: Equality, Inequality, Resource, Temporal, Dependency, MutualExclusion
 ├── propagation/    AC-3 arc consistency, forward checking, conflict-directed backjumping
@@ -71,28 +71,45 @@ Six fundamental constraint types, each with satisfaction evaluation:
 
 When one constraint changes, the effects propagate:
 
-- **AC-3**: Achieves arc consistency by iteratively removing unsupported domain values.
+- **AC-3**: Removes domain values that certainly cannot work. `true` means none ran out, not that a solution exists.
 - **Forward Checking**: Prunes future domains when a variable is assigned.
 - **Conflict-Directed Backjumping**: When dead-ended, jumps back to the actual cause instead of chronologically.
 
 ```rust
-let ok = PropagationEngine::ac3(&mut system).unwrap(); // true = consistent
+use constraint_dynamics::*;
+
+let mut system: ConstraintSystem<i64> = ConstraintSystem::new();
+system.add_variable("x", Domain::Discrete(vec![1, 2]));
+system.add_variable("y", Domain::Discrete(vec![1, 2]));
+system.add_constraint(Constraint::inequality("x", "y"));
+system.add_constraint(Constraint::resource("r", 3.0, vec!["x".into(), "y".into()]));
+let ok = PropagationEngine::ac3(&mut system).unwrap(); // false = no solution
+system.assign("x", 1);
 ForwardChecker::check(&mut system, "x").unwrap();       // prunes y's domain
+assert!(ok);
 ```
 
 ### `dynamics` — Constraints Over Time
 
 Constraints aren't static. They evolve:
 
-- **Velocity**: Rate of change (tightening vs. relaxing).
-- **Momentum**: Resistance to change, growing with age.
+- **Velocity**: Rate of change of a weight (tightening vs. relaxing), applied by `step`.
+- **Momentum**: A number for resistance to change, growing with age. You read it; nothing applies it for you.
 - **Convergence tracking**: Is the system settling down?
 
 ```rust
+use constraint_dynamics::*;
+
+let mut system: ConstraintSystem<i64> = ConstraintSystem::new();
+system.add_variable("x", Domain::Discrete(vec![1, 2]));
+system.add_variable("y", Domain::Discrete(vec![1, 2]));
+system.add_constraint(Constraint::inequality("x", "y"));
+system.add_constraint(Constraint::resource("r", 3.0, vec!["x".into(), "y".into()]));
 let mut dynamics = ConstraintDynamics::new(system);
-dynamics.relax(0, 0.5)?;   // soften constraint 0
-dynamics.tighten(1, 2.0)?;  // harden constraint 1
-let energy = dynamics.step(); // advance one tick
+dynamics.relax(0, 0.5).unwrap();   // soften constraint 0
+dynamics.tighten(1, 2.0).unwrap(); // harden constraint 1
+let energy = dynamics.step();      // advance one tick
+assert!(energy > 0.0);
 ```
 
 ### `collision` — When Constraints Clash
@@ -100,14 +117,24 @@ let energy = dynamics.step(); // advance one tick
 Like particle physics: constraints can collide, and the debris is interesting.
 
 - Detect conflicting constraint groups.
-- Find minimal unsatisfiable cores.
+- Find a minimal unsatisfiable core (exhaustive search over discrete domains; small systems only).
 - Resolve via relaxation ordering.
 
 ```rust
-let collisions = CollisionDetector::detect(&system);
-for collision in &collisions {
-    CollisionDetector::resolve(&mut system, collision)?;
+use constraint_dynamics::*;
+
+let mut system: ConstraintSystem<i64> = ConstraintSystem::new();
+system.add_variable("x", Domain::Discrete(vec![1, 2]));
+system.add_variable("y", Domain::Discrete(vec![1, 2]));
+system.add_constraint(Constraint::inequality("x", "y"));
+system.add_constraint(Constraint::resource("r", 3.0, vec!["x".into(), "y".into()]));
+system.assign("x", 2);
+system.assign("y", 2);
+for collision in &CollisionDetector::detect(&system) {
+    CollisionDetector::resolve(&mut system, collision).unwrap();
 }
+// x and y in {1, 2} can satisfy both, so there is no unsatisfiable core.
+assert!(CollisionDetector::unsatisfiable_core(&system).unwrap().is_empty());
 ```
 
 ### `energy` — The Violation Landscape
@@ -115,16 +142,26 @@ for collision in &collisions {
 Every assignment has an energy = weighted sum of violations. Lower is better.
 
 - **Energy Landscape**: Map of states, energies, and transitions.
-- **Gradient Descent**: Follow the gradient to low-energy states.
+- **Gradient Descent**: Greedy unit steps down to a local minimum.
 - **Simulated Annealing**: Escape local minima via probabilistic acceptance of worse states.
 
 ```rust
-let landscape = EnergyLandscape::new();
-let (min_idx, min_energy) = landscape.global_minimum().unwrap();
-let local_minima = landscape.local_minima();
+use constraint_dynamics::*;
 
-let (energy, assignments) = SimulatedAnnealing::new(10.0, 0.99, 1000)
-    .run(&mut system, &domains, 42);
+let mut system: ConstraintSystem<i64> = ConstraintSystem::new();
+system.add_variable("x", Domain::Discrete(vec![1, 2]));
+system.add_variable("y", Domain::Discrete(vec![1, 2]));
+system.add_constraint(Constraint::inequality("x", "y"));
+system.add_constraint(Constraint::resource("r", 3.0, vec!["x".into(), "y".into()]));
+let mut landscape = EnergyLandscape::new();
+landscape.add_state(Default::default(), 1.0);
+assert_eq!(landscape.global_minimum(), Some((0, 1.0)));
+
+let domains = [("x".to_string(), vec![1, 2]), ("y".to_string(), vec![1, 2])].into();
+let (energy, assignments) =
+    SimulatedAnnealing::new(10.0, 0.99, 1000).run(&mut system, &domains, 42);
+assert_eq!(energy, 0.0);
+assert_ne!(assignments["x"], assignments["y"]);
 ```
 
 ### `emergence` — Patterns That Weren't Programmed
@@ -137,29 +174,46 @@ Structure arising from constraint interactions:
 - **Correlation / Anti-correlation**: Variables that move together or in opposition.
 
 ```rust
+use constraint_dynamics::*;
+
+let mut system: ConstraintSystem<i64> = ConstraintSystem::new();
+system.add_variable("x", Domain::Discrete(vec![1, 2]));
+system.add_variable("y", Domain::Discrete(vec![1, 2]));
+system.add_constraint(Constraint::inequality("x", "y"));
+system.add_constraint(Constraint::resource("r", 3.0, vec!["x".into(), "y".into()]));
+let series = [(0.0, 0.0), (1.0, 0.0), (2.0, 9.0)];
+let values = [1.0, 2.0, 1.0, 2.0];
 let clusters = EmergenceDetector::detect_clustering(&system);
-let phase = EmergenceDetector::detect_phase_transition(&energy_series);
+let phase = EmergenceDetector::detect_phase_transition(&series);
 let periodic = EmergenceDetector::detect_periodicity(&values, "x".into());
-let corr = EmergenceDetector::detect_correlation(&a, &b, "a".into(), "b".into());
+let corr = EmergenceDetector::detect_correlation(&values, &values, "a".into(), "b".into());
+assert!(phase.is_some() && corr.is_some() && !periodic.is_empty());
 ```
 
 ### `symmetry` — Don't Search the Same Thing Twice
 
 If swapping variables A and B gives an equivalent system, exploit it:
 
-- Detect symmetry groups (variables with identical constraint roles).
+- Detect symmetry groups (variables you can swap without changing the system).
 - Compute search-space reduction factors (n! for a group of n).
-- Break symmetries to eliminate redundant solutions.
+- Break symmetries by ordering each group (`x <= y`).
 
 ```rust
+use constraint_dynamics::*;
+
+let mut system: ConstraintSystem<i64> = ConstraintSystem::new();
+system.add_variable("x", Domain::Discrete(vec![1, 2]));
+system.add_variable("y", Domain::Discrete(vec![1, 2]));
+system.add_constraint(Constraint::inequality("x", "y"));
 let groups = SymmetryDetector::detect(&system);
-let reduction = SymmetryDetector::total_reduction(&groups);
 // reduction = product of factorials of group sizes
+assert_eq!(SymmetryDetector::total_reduction(&groups), 2);
+SymmetryDetector::break_symmetries(&mut system, &groups); // adds x <= y
 ```
 
 ## Core Types
 
-```rust
+```text
 // Constraint variants
 enum Constraint<V> {
     Equality { a, b },
@@ -196,7 +250,7 @@ struct EmergentPattern {
 
 ## Testing
 
-45 tests covering all modules:
+Tests cover all modules:
 
 ```bash
 cargo test
