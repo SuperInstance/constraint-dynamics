@@ -1,7 +1,7 @@
 //! Constraint propagation engine: AC-3, forward checking, backjumping.
 
 use crate::constraint::{Constraint, ConstraintSystem, Domain, NumericValue};
-use anyhow::{Result, bail};
+use anyhow::{bail, Result};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 #[derive(Debug, Clone, Hash, Eq, PartialEq)]
@@ -18,7 +18,10 @@ impl PropagationEngine {
 
         for (ci, c) in system.constraints.iter().enumerate() {
             for v in c.variables() {
-                queue.push_back(Arc { variable: v.to_string(), constraint_idx: ci });
+                queue.push_back(Arc {
+                    variable: v.to_string(),
+                    constraint_idx: ci,
+                });
             }
         }
 
@@ -30,11 +33,16 @@ impl PropagationEngine {
                     }
                 }
                 for (ci, c) in system.constraints.iter().enumerate() {
-                    if ci == arc.constraint_idx { continue; }
+                    if ci == arc.constraint_idx {
+                        continue;
+                    }
                     if c.variables().contains(&arc.variable.as_str()) {
                         for v2 in c.variables() {
                             if v2 != arc.variable {
-                                queue.push_back(Arc { variable: v2.to_string(), constraint_idx: ci });
+                                queue.push_back(Arc {
+                                    variable: v2.to_string(),
+                                    constraint_idx: ci,
+                                });
                             }
                         }
                     }
@@ -48,20 +56,29 @@ impl PropagationEngine {
 
     fn revise<V: NumericValue>(system: &mut ConstraintSystem<V>, arc: &Arc) -> Result<bool> {
         let constraint = system.constraints.get(arc.constraint_idx).cloned();
-        let Some(constraint) = constraint else { return Ok(false) };
+        let Some(constraint) = constraint else {
+            return Ok(false);
+        };
 
         let domain = system.variables.get(&arc.variable).cloned();
-        let Some(domain) = domain else { return Ok(false) };
+        let Some(domain) = domain else {
+            return Ok(false);
+        };
 
         match domain {
             Domain::Discrete(values) => {
-                let surviving: Vec<V> = values.iter()
-                    .filter(|val| Self::has_support(system, &constraint, &arc.variable, val).unwrap_or(false))
+                let surviving: Vec<V> = values
+                    .iter()
+                    .filter(|val| {
+                        Self::has_support(system, &constraint, &arc.variable, val).unwrap_or(false)
+                    })
                     .cloned()
                     .collect();
 
                 if surviving.len() < values.len() {
-                    system.variables.insert(arc.variable.clone(), Domain::Discrete(surviving));
+                    system
+                        .variables
+                        .insert(arc.variable.clone(), Domain::Discrete(surviving));
                     return Ok(true);
                 }
                 Ok(false)
@@ -88,7 +105,9 @@ impl PropagationEngine {
         }
 
         // Try to find support from other variables' domains
-        let other_vars: Vec<&str> = vars.iter().copied()
+        let other_vars: Vec<&str> = vars
+            .iter()
+            .copied()
             .filter(|v| *v != variable && !test_assign.contains_key(*v))
             .collect();
 
@@ -131,7 +150,10 @@ impl ArcConsistency3 {
 pub struct ForwardChecker;
 
 impl ForwardChecker {
-    pub fn check<V: NumericValue>(system: &mut ConstraintSystem<V>, variable: &str) -> Result<bool> {
+    pub fn check<V: NumericValue>(
+        system: &mut ConstraintSystem<V>,
+        variable: &str,
+    ) -> Result<bool> {
         let assigned_val = match system.assignments.get(variable) {
             Some(v) => *v,
             None => return Ok(true),
@@ -141,13 +163,18 @@ impl ForwardChecker {
 
         for constraint in &system.constraints {
             let vars = constraint.variables();
-            if !vars.contains(&variable) { continue; }
+            if !vars.contains(&variable) {
+                continue;
+            }
 
             for other_var in vars {
-                if other_var == variable || system.assignments.contains_key(other_var) { continue; }
+                if other_var == variable || system.assignments.contains_key(other_var) {
+                    continue;
+                }
 
                 if let Some(Domain::Discrete(vals)) = system.variables.get(other_var).cloned() {
-                    let surviving: Vec<V> = vals.iter()
+                    let surviving: Vec<V> = vals
+                        .iter()
                         .filter(|v| {
                             let mut test = system.assignments.clone();
                             test.insert(variable.to_string(), assigned_val);
@@ -157,8 +184,12 @@ impl ForwardChecker {
                         .cloned()
                         .collect();
 
-                    if surviving.is_empty() { consistent = false; }
-                    system.variables.insert(other_var.to_string(), Domain::Discrete(surviving));
+                    if surviving.is_empty() {
+                        consistent = false;
+                    }
+                    system
+                        .variables
+                        .insert(other_var.to_string(), Domain::Discrete(surviving));
                 }
             }
         }
@@ -174,15 +205,22 @@ pub struct BackjumpState {
 }
 
 impl BackjumpState {
-    pub fn new() -> Self { Self::default() }
+    pub fn new() -> Self {
+        Self::default()
+    }
 
     pub fn record_conflict(&mut self, variable: impl Into<String>, culprit: impl Into<String>) {
-        self.conflict_sets.entry(variable.into()).or_default().insert(culprit.into());
+        self.conflict_sets
+            .entry(variable.into())
+            .or_default()
+            .insert(culprit.into());
     }
 
     pub fn backjump_target(&self, variable: &str) -> Option<usize> {
         let conflict = self.conflict_sets.get(variable)?;
-        self.assignment_order.iter().enumerate()
+        self.assignment_order
+            .iter()
+            .enumerate()
             .filter(|(_, v)| conflict.contains(*v))
             .last()
             .map(|(i, _)| i)

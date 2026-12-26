@@ -113,7 +113,8 @@ mod tests {
 
     #[test]
     fn test_mutual_exclusion_ok() {
-        let c: Constraint<i64> = Constraint::mutual_exclusion(vec!["x".into(), "y".into(), "z".into()]);
+        let c: Constraint<i64> =
+            Constraint::mutual_exclusion(vec!["x".into(), "y".into(), "z".into()]);
         let mut assign = HashMap::new();
         assign.insert("x".into(), 1);
         assign.insert("y".into(), 2);
@@ -179,7 +180,9 @@ mod tests {
             assert!(vals.contains(&1));
             assert!(vals.contains(&2));
             assert!(!vals.contains(&3));
-        } else { panic!("discrete expected"); }
+        } else {
+            panic!("discrete expected");
+        }
     }
 
     #[test]
@@ -198,7 +201,10 @@ mod tests {
             sys.add_variable(format!("v{i}"), Domain::Discrete(vec![1, 2, 3]));
         }
         for i in 0..9 {
-            sys.add_constraint(Constraint::inequality(format!("v{i}"), format!("v{}", i + 1)));
+            sys.add_constraint(Constraint::inequality(
+                format!("v{i}"),
+                format!("v{}", i + 1),
+            ));
         }
         assert!(PropagationEngine::ac3(&mut sys).unwrap());
     }
@@ -238,7 +244,10 @@ mod tests {
     fn test_constraint_momentum_grows() {
         let m = ConstraintMomentum::new(0);
         assert!((m.effective_inertia() - 1.0).abs() < 1e-9);
-        let aged = ConstraintMomentum { age: 100, ..ConstraintMomentum::new(0) };
+        let aged = ConstraintMomentum {
+            age: 100,
+            ..ConstraintMomentum::new(0)
+        };
         assert!(aged.effective_inertia() > 1.0);
     }
 
@@ -341,18 +350,18 @@ mod tests {
         sys.add_constraint(Constraint::inequality("a", "z"));
         let clusters = EmergenceDetector::detect_clustering(&sys);
         assert!(!clusters.is_empty());
-        assert!(clusters.iter().any(|c|
-            c.variables.contains(&"x".to_string())
-            && c.variables.contains(&"y".to_string())
-            && c.variables.contains(&"z".to_string())
-        ));
+        assert!(clusters
+            .iter()
+            .any(|c| c.variables.contains(&"x".to_string())
+                && c.variables.contains(&"y".to_string())
+                && c.variables.contains(&"z".to_string())));
     }
 
     #[test]
     fn test_phase_transition_detection() {
-        let energies: Vec<(f64, f64)> = (0..10).map(|i| {
-            (i as f64, if i < 5 { 0.1 } else { 5.0 })
-        }).collect();
+        let energies: Vec<(f64, f64)> = (0..10)
+            .map(|i| (i as f64, if i < 5 { 0.1 } else { 5.0 }))
+            .collect();
         let result = EmergenceDetector::detect_phase_transition(&energies);
         assert!(result.is_some());
         if let Some(p) = result {
@@ -376,18 +385,26 @@ mod tests {
     fn test_correlation_detection() {
         let a: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0, 5.0];
         let b: Vec<f64> = vec![2.0, 4.0, 6.0, 8.0, 10.0];
-        let result = EmergenceDetector::detect_correlation(&a, &b, "a".to_string(), "b".to_string());
+        let result =
+            EmergenceDetector::detect_correlation(&a, &b, "a".to_string(), "b".to_string());
         assert!(result.is_some());
-        assert!(matches!(result.unwrap().pattern_type, PatternType::Correlation));
+        assert!(matches!(
+            result.unwrap().pattern_type,
+            PatternType::Correlation
+        ));
     }
 
     #[test]
     fn test_anti_correlation_detection() {
         let a: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0, 5.0];
         let b: Vec<f64> = vec![10.0, 8.0, 6.0, 4.0, 2.0];
-        let result = EmergenceDetector::detect_correlation(&a, &b, "a".to_string(), "b".to_string());
+        let result =
+            EmergenceDetector::detect_correlation(&a, &b, "a".to_string(), "b".to_string());
         assert!(result.is_some());
-        assert!(matches!(result.unwrap().pattern_type, PatternType::AntiCorrelation));
+        assert!(matches!(
+            result.unwrap().pattern_type,
+            PatternType::AntiCorrelation
+        ));
     }
 
     // ── Symmetry ──────────────────────────────────────────────────────
@@ -402,9 +419,10 @@ mod tests {
         sys.add_constraint(Constraint::inequality("a", "y"));
         let groups = SymmetryDetector::detect(&sys);
         assert!(!groups.is_empty());
-        assert!(groups.iter().any(|g|
-            g.variables.contains(&"x".to_string()) && g.variables.contains(&"y".to_string())
-        ));
+        assert!(groups
+            .iter()
+            .any(|g| g.variables.contains(&"x".to_string())
+                && g.variables.contains(&"y".to_string())));
     }
 
     #[test]
@@ -469,9 +487,20 @@ mod tests {
         let mut sys: ConstraintSystem<i64> = ConstraintSystem::new();
         sys.add_variable("task_a", Domain::Discrete(vec![0, 1, 2, 3, 4, 5]));
         sys.add_variable("task_b", Domain::Discrete(vec![0, 1, 2, 3, 4, 5]));
-        sys.add_variable("task_c", Domain::Discrete(vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
-        sys.add_constraint(Constraint::temporal("task_a", "task_b", Duration::from_secs(2)));
-        sys.add_constraint(Constraint::temporal("task_b", "task_c", Duration::from_secs(3)));
+        sys.add_variable(
+            "task_c",
+            Domain::Discrete(vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
+        );
+        sys.add_constraint(Constraint::temporal(
+            "task_a",
+            "task_b",
+            Duration::from_secs(2),
+        ));
+        sys.add_constraint(Constraint::temporal(
+            "task_b",
+            "task_c",
+            Duration::from_secs(3),
+        ));
         sys.assign("task_a", 0);
         sys.assign("task_b", 2);
         sys.assign("task_c", 5);
@@ -482,14 +511,18 @@ mod tests {
     fn test_domain_restrict() {
         let mut d = Domain::Discrete(vec![1, 2, 3, 4, 5]);
         d.restrict_to(&[2, 4]);
-        if let Domain::Discrete(ref vals) = d { assert_eq!(vals.len(), 2); }
+        if let Domain::Discrete(ref vals) = d {
+            assert_eq!(vals.len(), 2);
+        }
     }
 
     #[test]
     fn test_domain_remove() {
         let mut d = Domain::Discrete(vec![1, 2, 3]);
         d.remove(&2);
-        if let Domain::Discrete(ref vals) = d { assert_eq!(vals, &vec![1, 3]); }
+        if let Domain::Discrete(ref vals) = d {
+            assert_eq!(vals, &vec![1, 3]);
+        }
     }
 
     #[test]

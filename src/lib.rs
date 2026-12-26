@@ -17,11 +17,10 @@ pub mod symmetry;
 
 pub use collision::{Collision, ConflictResolution};
 pub use constraint::{
-    Constraint, ConstraintSystem, Domain,
-    Satisfaction, SatisfactionLevel, NumericValue,
+    Constraint, ConstraintSystem, Domain, NumericValue, Satisfaction, SatisfactionLevel,
 };
 pub use dynamics::{ConstraintDynamics, ConstraintMomentum, ConstraintVelocity};
-pub use emergence::{EmergentPattern, EmergenceDetector, PatternType};
+pub use emergence::{EmergenceDetector, EmergentPattern, PatternType};
 pub use energy::{EnergyLandscape, GradientDescent, SimulatedAnnealing};
 pub use propagation::{ArcConsistency3, ForwardChecker, PropagationEngine};
 pub use symmetry::{SymmetryDetector, SymmetryGroup};

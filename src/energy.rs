@@ -14,7 +14,13 @@ pub struct EnergyLandscape {
 }
 
 impl EnergyLandscape {
-    pub fn new() -> Self { Self { states: Vec::new(), energy: Vec::new(), transitions: Vec::new() } }
+    pub fn new() -> Self {
+        Self {
+            states: Vec::new(),
+            energy: Vec::new(),
+            transitions: Vec::new(),
+        }
+    }
 
     pub fn add_state(&mut self, state: State, energy: f64) -> usize {
         let idx = self.states.len();
@@ -28,7 +34,9 @@ impl EnergyLandscape {
     }
 
     pub fn global_minimum(&self) -> Option<(usize, f64)> {
-        self.energy.iter().enumerate()
+        self.energy
+            .iter()
+            .enumerate()
             .min_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap())
             .map(|(i, &e)| (i, e))
     }
@@ -43,7 +51,9 @@ impl EnergyLandscape {
             map
         };
 
-        self.states.iter().enumerate()
+        self.states
+            .iter()
+            .enumerate()
             .filter(|(i, _)| {
                 let my_energy = self.energy[*i];
                 let nbrs = neighbors.get(i).cloned().unwrap_or_default();
@@ -54,7 +64,11 @@ impl EnergyLandscape {
     }
 }
 
-impl Default for EnergyLandscape { fn default() -> Self { Self::new() } }
+impl Default for EnergyLandscape {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Gradient Descent
@@ -68,22 +82,37 @@ pub struct GradientDescent {
 
 impl GradientDescent {
     pub fn new(learning_rate: f64, max_iterations: usize) -> Self {
-        Self { learning_rate, max_iterations, tolerance: 1e-8 }
+        Self {
+            learning_rate,
+            max_iterations,
+            tolerance: 1e-8,
+        }
     }
 
-    pub fn run<V: NumericValue>(&self, system: &mut ConstraintSystem<V>) -> (HashMap<String, i64>, f64) {
+    pub fn run<V: NumericValue>(
+        &self,
+        system: &mut ConstraintSystem<V>,
+    ) -> (HashMap<String, i64>, f64) {
         let mut best_energy = system.total_violation();
-        let mut best_assignments: HashMap<String, i64> = system.assignments.iter()
-            .map(|(k, v)| (k.clone(), v.to_f64() as i64)).collect();
+        let mut best_assignments: HashMap<String, i64> = system
+            .assignments
+            .iter()
+            .map(|(k, v)| (k.clone(), v.to_f64() as i64))
+            .collect();
 
         for _ in 0..self.max_iterations {
             let current_energy = system.total_violation();
             if current_energy < best_energy {
                 best_energy = current_energy;
-                best_assignments = system.assignments.iter()
-                    .map(|(k, v)| (k.clone(), v.to_f64() as i64)).collect();
+                best_assignments = system
+                    .assignments
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.to_f64() as i64))
+                    .collect();
             }
-            if current_energy < self.tolerance { break; }
+            if current_energy < self.tolerance {
+                break;
+            }
 
             // Simple hill-climbing: try flipping each variable to a better value
             let var_names: Vec<String> = system.assignments.keys().cloned().collect();
@@ -97,12 +126,20 @@ impl GradientDescent {
                 for delta in [-1.0, 1.0] {
                     let mut test = system.assignments.clone();
                     test.insert(var.clone(), V::from_f64(original.to_f64() + delta));
-                    let test_energy = system.constraints.iter().enumerate()
-                        .map(|(i, c)| c.evaluate(&test).violation * system.weights.get(&i).copied().unwrap_or(c.weight()))
+                    let test_energy = system
+                        .constraints
+                        .iter()
+                        .enumerate()
+                        .map(|(i, c)| {
+                            c.evaluate(&test).violation
+                                * system.weights.get(&i).copied().unwrap_or(c.weight())
+                        })
                         .sum::<f64>();
 
                     if test_energy < current_energy {
-                        system.assignments.insert(var.clone(), V::from_f64(original.to_f64() + delta));
+                        system
+                            .assignments
+                            .insert(var.clone(), V::from_f64(original.to_f64() + delta));
                         break;
                     }
                 }
@@ -118,9 +155,15 @@ impl GradientDescent {
 // ---------------------------------------------------------------------------
 
 mod rng {
-    pub struct Rng { state: u64 }
+    pub struct Rng {
+        state: u64,
+    }
     impl Rng {
-        pub fn new(seed: u64) -> Self { Self { state: if seed == 0 { 1 } else { seed } } }
+        pub fn new(seed: u64) -> Self {
+            Self {
+                state: if seed == 0 { 1 } else { seed },
+            }
+        }
         pub fn next_u64(&mut self) -> u64 {
             self.state ^= self.state << 13;
             self.state ^= self.state >> 7;
@@ -142,7 +185,12 @@ pub struct SimulatedAnnealing {
 
 impl SimulatedAnnealing {
     pub fn new(initial_temp: f64, cooling_rate: f64, max_iterations: usize) -> Self {
-        Self { initial_temperature: initial_temp, cooling_rate, max_iterations, min_temperature: 1e-6 }
+        Self {
+            initial_temperature: initial_temp,
+            cooling_rate,
+            max_iterations,
+            min_temperature: 1e-6,
+        }
     }
 
     pub fn run<V: NumericValue>(
@@ -164,8 +212,11 @@ impl SimulatedAnnealing {
 
         let mut current_energy = system.total_violation();
         let mut best_energy = current_energy;
-        let mut best_assignments: HashMap<String, i64> = system.assignments.iter()
-            .map(|(k, v)| (k.clone(), v.to_f64() as i64)).collect();
+        let mut best_assignments: HashMap<String, i64> = system
+            .assignments
+            .iter()
+            .map(|(k, v)| (k.clone(), v.to_f64() as i64))
+            .collect();
 
         let var_names: Vec<String> = domains.keys().cloned().collect();
         if var_names.is_empty() {
@@ -173,7 +224,9 @@ impl SimulatedAnnealing {
         }
 
         for _ in 0..self.max_iterations {
-            if temperature < self.min_temperature { break; }
+            if temperature < self.min_temperature {
+                break;
+            }
 
             let vi = (rng.next_u64() as usize) % var_names.len();
             let var = &var_names[vi];
@@ -193,8 +246,11 @@ impl SimulatedAnnealing {
                 current_energy = new_energy;
                 if current_energy < best_energy {
                     best_energy = current_energy;
-                    best_assignments = system.assignments.iter()
-                        .map(|(k, v)| (k.clone(), v.to_f64() as i64)).collect();
+                    best_assignments = system
+                        .assignments
+                        .iter()
+                        .map(|(k, v)| (k.clone(), v.to_f64() as i64))
+                        .collect();
                 }
             } else {
                 if let Some(old) = old_val {
