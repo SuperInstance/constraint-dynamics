@@ -1,6 +1,6 @@
 [package]
 name = "constraint-dynamics"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "Physics of constraints — propagation, collision, and emergent structure in agent systems"
 homepage = "https://github.com/SuperInstance/constraint-dynamics"

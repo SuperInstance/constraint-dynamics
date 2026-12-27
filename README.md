@@ -256,6 +256,18 @@ Tests cover all modules:
 cargo test
 ```
 
+## Installation
+
+```toml
+[dependencies]
+constraint-dynamics = "0.2"
+```
+
+## Links
+
+- API docs: https://docs.rs/constraint-dynamics
+- crates.io: https://crates.io/crates/constraint-dynamics
+
 ## License
 
 MIT
